@@ -175,6 +175,12 @@ function parseMultipart(req, opts) {
       if (!settled && state !== 'done') fail(400, 'Incomplete upload.');
     });
     req.on('error', () => fail(400, 'Upload failed.'));
+    req.on('aborted', () => fail(400, 'Upload was interrupted. Please try again.'));
+    req.on('close', () => {
+      if (!settled && state !== 'done') {
+        fail(400, 'Upload was interrupted. Please try again.');
+      }
+    });
   });
 }
 

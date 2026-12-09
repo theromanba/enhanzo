@@ -114,6 +114,16 @@ function plan(info, target) {
 
 const fs = require('fs');
 
+// nlmeans is excellent but very slow on multi-megapixel images (a 6MP photo
+// took ~40s on a free CPU and looked frozen). Use it only for small images;
+// larger ones get strong hqdn3d denoise, which is ~9x faster locally.
+const NLMEANS_MAX_PIXELS = 1.5 * 1000 * 1000;
+function imageDenoiseFilter(info) {
+  return info.width * info.height <= NLMEANS_MAX_PIXELS
+    ? 'nlmeans=s=4:p=5:r=9'
+    : 'hqdn3d=6:4.5:9:6.75';
+}
+
 // Run FFmpeg enhancement. onProgress(percent 0-100) for video; images jump to 100.
 // Resolves with final output descriptor {ext, mime, downloadName} — an image
 // may switch JPG->PNG when max-quality JPG still isn't >=1.5x the input size.
@@ -122,8 +132,13 @@ async function enhance(inputPath, outputPath, info, p, onProgress) {
   if (info.kind === 'image' && p.ext === 'jpg' && info.size > 0) {
     const outSize = fs.statSync(outputPath).size;
     if (outSize < info.size * 1.5) {
+      // Re-encode the ALREADY enhanced JPG as PNG (fast) instead of running
+      // the whole heavy filter chain a second time.
       const pngPlan = { ...p, ext: 'png', mime: 'image/png', downloadName: 'enhanzo-enhanced.png' };
-      await runEnhance(inputPath, outputPath, info, pngPlan, onProgress);
+      const tmpPng = outputPath + '.png';
+      await run('ffmpeg', ['-y', '-v', 'error', '-i', outputPath,
+        '-frames:v', '1', '-f', 'image2', '-c:v', 'png', tmpPng]);
+      fs.renameSync(tmpPng, outputPath);
       return pngPlan;
     }
   }
@@ -134,7 +149,7 @@ function runEnhance(inputPath, outputPath, info, p, onProgress) {
   const preset = process.env.FFMPEG_PRESET || 'medium';
   // Heavy chain: deband -> strong denoise -> lanczos upscale ->
   // contrast-adaptive sharpen + unsharp -> colour lift.
-  // Images are a single frame, so they can afford nlmeans denoise.
+  // Small images can afford nlmeans denoise; large ones use hqdn3d (fast).
   const vf = info.kind === 'video'
     ? [
         'gradfun=1.2:8',
@@ -147,7 +162,7 @@ function runEnhance(inputPath, outputPath, info, p, onProgress) {
       ].join(',')
     : [
         'gradfun=1.2:8',
-        'nlmeans=s=4:p=5:r=9',
+        imageDenoiseFilter(info),
         `scale=${p.outW}:${p.outH}:flags=lanczos+accurate_rnd`,
         'cas=0.8',
         'unsharp=5:5:0.8:5:5:0.0',
@@ -195,4 +210,4 @@ function runEnhance(inputPath, outputPath, info, p, onProgress) {
   });
 }
 
-module.exports = { probe, plan, enhance };
+module.exports = { probe, plan, enhance, imageDenoiseFilter, NLMEANS_MAX_PIXELS };
