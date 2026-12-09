@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Enhanzo — Free Video &amp; Image Quality Enhancer</title>
+<meta name="description" content="Enhance your videos and images free with Enhanzo. Upscale to HD 720p, Full HD 1080p, 2x or 4x with denoise, sharpening and colour lift. No sign-up.">
+<meta property="og:title" content="Enhanzo — Free Video &amp; Image Quality Enhancer">
+<meta property="og:description" content="Upload your video or image and get a sharper, cleaner, higher-quality version back. Free, no sign-up.">
+<meta property="og:type" content="website">
+<link rel="canonical" href="/">
+<link rel="stylesheet" href="/styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%236d28d9'/%3E%3Ctext x='50' y='68' font-size='58' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3EE%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+<header class="nav">
+  <a class="logo" href="/"><span class="logo-mark">E</span> Enhanzo</a>
+  <nav>
+    <a href="/about.html">About</a>
+    <a href="/contact.html">Contact</a>
+    <a href="/privacy.html">Privacy</a>
+    <a href="/terms.html">Terms</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <h1>Enhance Your Videos &amp; Images with <span class="grad">Enhanzo</span></h1>
+    <p class="sub">Upload your own video or image and get back a sharper, cleaner,
+      higher-quality version — HD 720p, Full HD 1080p, 2x or 4x. Free, no sign-up.</p>
+  </section>
+
+  <!-- Ad slot placeholder (disabled until ads are approved) -->
+  <div class="ad-slot" data-ad-slot="home-below-hero" hidden></div>
+
+  <section class="card" id="tool">
+    <div id="dropzone" class="dropzone" tabindex="0" role="button"
+         aria-label="Upload an image or video">
+      <div class="dz-icon">⬆</div>
+      <p class="dz-title">Drag &amp; drop your image or video here</p>
+      <p class="dz-sub">or</p>
+      <button type="button" class="btn btn-primary" id="browseBtn">Browse files</button>
+      <p class="dz-note">Images up to 25 MB (PNG, JPG, WebP, BMP) · Videos up to 200 MB (MP4, MOV, WebM, MKV, AVI)</p>
+      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/bmp,video/mp4,video/quicktime,video/webm,video/x-matroska,video/x-msvideo" hidden>
+    </div>
+
+    <p class="sample-row">No file handy?
+      <button type="button" class="link-btn" id="sampleBtn">Try the sample image</button>
+    </p>
+
+    <div id="previewBox" hidden>
+      <div class="preview-media" id="previewMedia"></div>
+      <p class="file-info" id="fileInfo"></p>
+
+      <h2 class="opt-title">Choose enhancement</h2>
+      <div class="options" id="options"></div>
+
+      <button type="button" class="btn btn-primary btn-big" id="enhanceBtn">Enhance now</button>
+      <button type="button" class="link-btn" id="resetBtn">Choose a different file</button>
+    </div>
+
+    <div id="progressBox" hidden>
+      <p class="progress-label" id="progressLabel">Enhancing…</p>
+      <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+      <p class="progress-pct" id="progressPct">0%</p>
+    </div>
+
+    <div id="resultBox" hidden>
+      <h2 class="result-title">Your enhanced file is ready</h2>
+      <p class="size-line" id="sizeLine"></p>
+      <div id="compareBox"></div>
+      <button type="button" class="btn btn-primary btn-big" id="downloadBtn">Download enhanced file</button>
+      <button type="button" class="link-btn" id="againBtn">Enhance another file</button>
+    </div>
+
+    <p class="error" id="errorBox" hidden></p>
+  </section>
+
+  <section class="features">
+    <div class="feature"><h3>Sharper detail</h3>
+      <p>Contrast-adaptive sharpening makes edges and textures clearly crisper.</p></div>
+    <div class="feature"><h3>Cleaner picture</h3>
+      <p>Strong denoise and debanding remove grain and colour banding.</p></div>
+    <div class="feature"><h3>Bigger, richer output</h3>
+      <p>Lanczos upscaling with high-bitrate encoding — quality you can see and measure.</p></div>
+  </section>
+</main>
+
+<footer>
+  <p>© Enhanzo · <a href="/about.html">About</a> · <a href="/contact.html">Contact</a> ·
+     <a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a></p>
+  <p class="foot-note">Only upload files you own or have permission to use. Uploads are deleted after processing.</p>
+</footer>
+<script src="/app.js"></script>
+</body>
+</html>
