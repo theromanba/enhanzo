@@ -40,6 +40,7 @@ function securityHeaders(res) {
 }
 
 function sendJson(res, status, obj) {
+  if (res.destroyed || res.writableEnded) return;
   const body = JSON.stringify(obj);
   securityHeaders(res);
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -156,7 +157,7 @@ function jobView(job) {
 async function handleUpload(req, res) {
   const ip = req.socket.remoteAddress || 'unknown';
   if (rateLimited(ip)) {
-    return sendJson(res, 429, { error: 'Too many uploads. Please wait a few minutes.' });
+    return sendJson(res, 429, { error: 'Too many uploads. Please wait a minute and try again.' });
   }
   const boundary = parseBoundary(req.headers['content-type']);
   if (!boundary) return sendJson(res, 400, { error: 'Expected a file upload.' });
@@ -191,7 +192,7 @@ async function handleUpload(req, res) {
 async function handleSample(req, res) {
   const ip = req.socket.remoteAddress || 'unknown';
   if (rateLimited(ip)) {
-    return sendJson(res, 429, { error: 'Too many uploads. Please wait a few minutes.' });
+    return sendJson(res, 429, { error: 'Too many uploads. Please wait a minute and try again.' });
   }
   let body = '';
   req.on('data', (d) => { body += d; if (body.length > 4096) req.destroy(); });
