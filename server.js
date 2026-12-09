@@ -98,7 +98,7 @@ async function runJob(job) {
     fs.unlink(job.inputPath, () => {});
   } catch (e) {
     job.state = 'error';
-    job.error = 'Enhancement failed. Please try a different file.';
+    job.error = e.userMessage || 'Enhancement failed. Please try a different file.';
     console.error('job', job.id, e.message);
   }
 }
@@ -145,6 +145,8 @@ function jobView(job) {
     after: {
       width: job.plan.outW, height: job.plan.outH, size: job.outputSize,
     },
+    capped: !!job.plan.capped,
+    note: job.plan.note || null,
   };
   if (job.state === 'done') {
     v.downloadToken = job.token;
