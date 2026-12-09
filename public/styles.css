@@ -51,6 +51,9 @@ main{max-width:860px;margin:0 auto;padding:10px 16px 40px}
 .progress-track{background:#23233c;border-radius:99px;height:16px;overflow:hidden}
 .progress-bar{height:100%;width:0;border-radius:99px;
   background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .4s}
+.progress-bar.indeterminate{width:40%;transition:none;
+  animation:progress-slide 1.2s ease-in-out infinite alternate}
+@keyframes progress-slide{from{margin-left:0}to{margin-left:60%}}
 .progress-pct{text-align:center;color:var(--muted);margin:10px 0 0}
 .result-title{text-align:center;color:var(--ok);margin:6px 0 8px}
 .size-line{text-align:center;font-size:17px;margin:0 0 16px}

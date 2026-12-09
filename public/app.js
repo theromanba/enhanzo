@@ -118,18 +118,98 @@ function reset() {
 $('resetBtn').addEventListener('click', reset);
 $('againBtn').addEventListener('click', reset);
 
-async function poll(jobId) {
+const CONNECTION_ERROR =
+  'Connection problem — check internet and tap Enhance again.';
+
+function friendlyError(e) {
+  const msg = (e && e.message) || '';
+  if (!msg || /failed to fetch|network|load failed|abort/i.test(msg)) {
+    return CONNECTION_ERROR;
+  }
+  return msg;
+}
+
+function setProgress(label, pctText, barPct, indeterminate) {
+  $('progressLabel').textContent = label;
+  $('progressPct').textContent = pctText;
+  const bar = $('progressBar');
+  bar.classList.toggle('indeterminate', !!indeterminate);
+  bar.style.width = indeterminate ? '' : barPct + '%';
+}
+
+// Upload with REAL progress (XMLHttpRequest upload.onprogress).
+function uploadWithProgress(form, onPct) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/enhance');
+    xhr.timeout = 10 * 60 * 1000;
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onPct(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch (_) {}
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(new Error(data.error || CONNECTION_ERROR));
+    };
+    xhr.onerror = () => reject(new Error(CONNECTION_ERROR));
+    xhr.ontimeout = () => reject(new Error(CONNECTION_ERROR));
+    xhr.send(form);
+  });
+}
+
+async function fetchJson(url, opts, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs || 20000);
+  try {
+    const r = await fetch(url, { ...(opts || {}), signal: ctrl.signal });
+    const data = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function poll(jobId, kind) {
+  let failures = 0;
+  const started = Date.now();
   for (;;) {
-    const r = await fetch('/api/enhance/status/' + jobId);
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.error || 'Something went wrong.');
-    const pct = data.state === 'queued' ? 2 : data.progress;
-    $('progressBar').style.width = pct + '%';
-    $('progressPct').textContent = pct + '%';
-    $('progressLabel').textContent = data.state === 'queued'
-      ? 'Waiting in queue…' : 'Enhancing your ' + data.kind + '…';
+    let data;
+    try {
+      const r = await fetchJson('/api/enhance/status/' + jobId, null, 20000);
+      if (!r.ok) {
+        // A real server answer (e.g. job expired) is final; a 5xx is retried.
+        if (r.status < 500) throw new Error(r.data.error || 'Something went wrong.');
+        throw new Error('retry');
+      }
+      data = r.data;
+      failures = 0;
+    } catch (e) {
+      if (e.message !== 'retry' && !/failed to fetch|network|load failed|abort/i.test(e.message || '')) {
+        throw e;
+      }
+      // Transient network/server hiccup: keep the job UI alive and retry.
+      failures++;
+      if (failures > 15) throw new Error(CONNECTION_ERROR);
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      continue;
+    }
+    const secs = Math.floor((Date.now() - started) / 1000);
     if (data.state === 'done') return data;
     if (data.state === 'error') throw new Error(data.error || 'Enhancement failed.');
+    if (data.state === 'queued') {
+      setProgress('Waiting in queue…', secs + 's', 0, true);
+    } else if (data.kind === 'video' && data.progress > 1) {
+      setProgress('Enhancing your video…', data.progress + '% · ' + secs + 's',
+        data.progress, false);
+    } else {
+      // Images report no intermediate progress — show honest elapsed time,
+      // never a fake percentage.
+      setProgress(
+        'Enhancing your ' + (data.kind || kind) +
+          '… this can take a minute on the free server',
+        secs + 's', 0, true);
+    }
     await new Promise((resolve) => setTimeout(resolve, 1200));
   }
 }
@@ -177,30 +257,43 @@ $('enhanceBtn').addEventListener('click', async () => {
   const target = document.querySelector('input[name="target"]:checked').value;
   show('progressBox');
   showError('');
-  $('progressBar').style.width = '2%';
-  $('progressPct').textContent = '2%';
-  $('progressLabel').textContent = 'Uploading…';
   try {
-    let resp;
+    let created;
     if (currentFile) {
+      setProgress('Uploading…', '0%', 0, false);
       const form = new FormData();
       form.append('target', target);
       form.append('file', currentFile);
-      resp = await fetch('/api/enhance', { method: 'POST', body: form });
+      created = await uploadWithProgress(form, (pct) => {
+        setProgress('Uploading…', pct + '%', pct, false);
+      });
     } else {
-      resp = await fetch('/api/enhance/sample', {
+      setProgress('Starting…', '', 0, true);
+      const r = await fetchJson('/api/enhance/sample', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target }),
-      });
+      }, 60000);
+      if (!r.ok) throw new Error(r.data.error || CONNECTION_ERROR);
+      created = r.data;
     }
-    const created = await resp.json();
-    if (!resp.ok) throw new Error(created.error || 'Upload failed.');
-    const data = await poll(created.jobId);
+    // Upload finished: switch to honest enhancing state (elapsed seconds).
+    setProgress(
+      'Enhancing… this can take a minute on the free server', '0s', 0, true);
+    const data = await poll(created.jobId, currentKind);
+    setProgress('Almost done — fetching your file…', '', 0, true);
     // Fetch the result ONCE as a blob: preview and download share it,
     // so the one-time download token is only spent a single time.
-    const fileResp = await fetch('/api/enhance/file/' + data.downloadToken);
-    if (!fileResp.ok) throw new Error('Could not fetch the enhanced file.');
+    let fileResp;
+    try {
+      fileResp = await fetch('/api/enhance/file/' + data.downloadToken);
+    } catch (_) {
+      throw new Error(CONNECTION_ERROR);
+    }
+    if (!fileResp.ok) {
+      const d = await fileResp.json().catch(() => ({}));
+      throw new Error(d.error || 'Could not fetch the enhanced file.');
+    }
     const blob = await fileResp.blob();
     resultBlobUrl = URL.createObjectURL(blob);
     resultName = data.downloadName || 'enhanzo-enhanced';
@@ -210,8 +303,9 @@ $('enhanceBtn').addEventListener('click', async () => {
     buildCompare(data);
     show('resultBox');
   } catch (e) {
+    // Back to preview with file + chosen option still selected: one-tap retry.
     show('previewBox');
-    showError(e.message);
+    showError(friendlyError(e));
   }
 });
 
