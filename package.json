@@ -1,0 +1,1 @@
+{"description":"Free video & image quality enhancer — upload, enhance, download.","engines":{"node":">=18"},"license":"MIT","main":"server.js","name":"enhanzo","scripts":{"start":"node server.js","test":"node test/run-tests.js"},"version":"1.0.0"}
