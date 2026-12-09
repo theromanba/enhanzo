@@ -299,7 +299,8 @@ $('enhanceBtn').addEventListener('click', async () => {
     resultName = data.downloadName || 'enhanzo-enhanced';
     $('sizeLine').innerHTML =
       `${data.before.width}×${data.before.height} · ${fmtSize(data.before.size)}` +
-      ` &nbsp;→&nbsp; <b>${data.after.width}×${data.after.height} · ${fmtSize(data.after.size)}</b>`;
+      ` &nbsp;→&nbsp; <b>${data.after.width}×${data.after.height} · ${fmtSize(data.after.size)}</b>` +
+      (data.note ? `<br><span class="note">${data.note}</span>` : '');
     buildCompare(data);
     show('resultBox');
   } catch (e) {
