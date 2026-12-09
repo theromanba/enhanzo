@@ -8,16 +8,26 @@ const { spawn } = require('child_process');
 const IMAGE_FORMATS = ['image2', 'png_pipe', 'jpeg_pipe', 'webp_pipe', 'bmp_pipe'];
 const VIDEO_FORMATS = ['mov', 'mp4', 'matroska', 'webm', 'avi'];
 
-function run(cmd, args) {
+function run(cmd, args, timeoutMs) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { shell: false });
     let out = '';
     let err = '';
+    let timedOut = false;
+    const timer = timeoutMs ? setTimeout(() => {
+      timedOut = true;
+      p.kill('SIGKILL');
+    }, timeoutMs) : null;
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { err += d; });
-    p.on('error', reject);
+    p.on('error', (e) => { if (timer) clearTimeout(timer); reject(e); });
     p.on('close', (code) => {
-      if (code === 0) resolve(out);
+      if (timer) clearTimeout(timer);
+      if (timedOut) {
+        const e = new Error(cmd + ' timed out');
+        e.userMessage = 'Enhancement took too long on the free server. Please try a smaller file or a lower setting.';
+        reject(e);
+      } else if (code === 0) resolve(out);
       else reject(new Error(cmd + ' exited ' + code + ': ' + err.slice(-400)));
     });
   });
@@ -68,6 +78,9 @@ async function probe(filePath) {
 
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 
+// Safe output budget for a 512MB free instance.
+const MAX_OUTPUT_PIXELS = parseInt(process.env.MAX_OUTPUT_PIXELS || '16000000', 10);
+
 // Decide output geometry + format. Throws 422 on invalid target for the kind.
 function plan(info, target) {
   if (info.kind === 'video') {
@@ -101,15 +114,26 @@ function plan(info, target) {
     err.status = 422;
     throw err;
   }
-  // Cap the largest output dimension at 8000px.
+  // Cap output for the free server's ~512MB RAM: max dimension 8000px AND
+  // max total ~16MP. A 2160x3840 photo at 2x would be 33MP and OOM-crashed
+  // the live instance; instead scale to the largest size within budget
+  // (still bigger than input when possible, never below original size).
+  const requestedFactor = factor;
   const maxDim = Math.max(info.width, info.height);
-  if (maxDim * factor > 8000) factor = Math.max(1, 8000 / maxDim);
+  const dimFactor = 8000 / maxDim;
+  const pixelFactor = Math.sqrt(MAX_OUTPUT_PIXELS / (info.width * info.height));
+  factor = Math.max(1, Math.min(factor, dimFactor, pixelFactor));
+  const capped = factor < requestedFactor;
   const outW = Math.round(info.width * factor);
   const outH = Math.round(info.height * factor);
+  const note = capped
+    ? `Output limited to ${outW}×${outH} for the free server (full ${requestedFactor}x would be too large).`
+    : null;
   const hasAlpha = /a$|alpha|rgba|bgra|ya/.test(info.pixFmt) && info.codec === 'png';
+  const base = { outW, outH, capped, note };
   return hasAlpha
-    ? { outW, outH, ext: 'png', mime: 'image/png', downloadName: 'enhanzo-enhanced.png' }
-    : { outW, outH, ext: 'jpg', mime: 'image/jpeg', downloadName: 'enhanzo-enhanced.jpg' };
+    ? { ...base, ext: 'png', mime: 'image/png', downloadName: 'enhanzo-enhanced.png' }
+    : { ...base, ext: 'jpg', mime: 'image/jpeg', downloadName: 'enhanzo-enhanced.jpg' };
 }
 
 const fs = require('fs');
@@ -137,7 +161,7 @@ async function enhance(inputPath, outputPath, info, p, onProgress) {
       const pngPlan = { ...p, ext: 'png', mime: 'image/png', downloadName: 'enhanzo-enhanced.png' };
       const tmpPng = outputPath + '.png';
       await run('ffmpeg', ['-y', '-v', 'error', '-i', outputPath,
-        '-frames:v', '1', '-f', 'image2', '-c:v', 'png', tmpPng]);
+        '-frames:v', '1', '-f', 'image2', '-c:v', 'png', tmpPng], 120000);
       fs.renameSync(tmpPng, outputPath);
       return pngPlan;
     }
@@ -160,14 +184,25 @@ function runEnhance(inputPath, outputPath, info, p, onProgress) {
         'eq=contrast=1.06:saturation=1.12:brightness=0.01',
         'format=yuv420p',
       ].join(',')
-    : [
-        'gradfun=1.2:8',
-        imageDenoiseFilter(info),
-        `scale=${p.outW}:${p.outH}:flags=lanczos+accurate_rnd`,
-        'cas=0.8',
-        'unsharp=5:5:0.8:5:5:0.0',
-        'eq=contrast=1.06:saturation=1.12:brightness=0.01',
-      ].join(',');
+    : (p.outW * p.outH > 8 * 1000 * 1000
+      // Large output: sharpen at INPUT size before upscale so cas/unsharp
+      // never hold multiple huge frames; only cheap eq runs after scale.
+      ? [
+          'gradfun=1.2:8',
+          imageDenoiseFilter(info),
+          'cas=0.8',
+          'unsharp=5:5:0.8:5:5:0.0',
+          `scale=${p.outW}:${p.outH}:flags=lanczos+accurate_rnd`,
+          'eq=contrast=1.06:saturation=1.12:brightness=0.01',
+        ].join(',')
+      : [
+          'gradfun=1.2:8',
+          imageDenoiseFilter(info),
+          `scale=${p.outW}:${p.outH}:flags=lanczos+accurate_rnd`,
+          'cas=0.8',
+          'unsharp=5:5:0.8:5:5:0.0',
+          'eq=contrast=1.06:saturation=1.12:brightness=0.01',
+        ].join(','));
   let args;
   if (info.kind === 'video') {
     const br = p.targetBitrate || 4e6;
@@ -180,7 +215,8 @@ function runEnhance(inputPath, outputPath, info, p, onProgress) {
     else args.push('-an');
     args.push('-movflags', '+faststart', outputPath);
   } else {
-    args = ['-y', '-v', 'error', '-i', inputPath, '-vf', vf, '-frames:v', '1'];
+    args = ['-y', '-v', 'error', '-filter_threads', '2', '-threads', '2',
+      '-i', inputPath, '-vf', vf, '-frames:v', '1'];
     if (p.ext === 'jpg') args.push('-q:v', '1', '-f', 'image2', '-c:v', 'mjpeg');
     else args.push('-f', 'image2', '-c:v', 'png');
     args.push(outputPath);
@@ -189,6 +225,11 @@ function runEnhance(inputPath, outputPath, info, p, onProgress) {
     const proc = spawn('ffmpeg', args, { shell: false });
     let err = '';
     let buf = '';
+    // Clean timeout instead of hanging until the platform kills us.
+    const timeoutMs = parseInt(process.env.JOB_TIMEOUT_MS ||
+      (info.kind === 'image' ? '180000' : '900000'), 10);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; proc.kill('SIGKILL'); }, timeoutMs);
     proc.stdout.on('data', (d) => {
       buf += d.toString();
       const lines = buf.split('\n');
@@ -202,12 +243,17 @@ function runEnhance(inputPath, outputPath, info, p, onProgress) {
       }
     });
     proc.stderr.on('data', (d) => { err += d; });
-    proc.on('error', reject);
+    proc.on('error', (e) => { clearTimeout(timer); reject(e); });
     proc.on('close', (code) => {
-      if (code === 0) { onProgress(100); resolve(p); }
+      clearTimeout(timer);
+      if (timedOut) {
+        const e = new Error('Enhancement timed out');
+        e.userMessage = 'Enhancement took too long on the free server. Please try a smaller file or a lower setting.';
+        reject(e);
+      } else if (code === 0) { onProgress(100); resolve(p); }
       else reject(new Error('Enhancement failed: ' + err.slice(-400)));
     });
   });
 }
 
-module.exports = { probe, plan, enhance, imageDenoiseFilter, NLMEANS_MAX_PIXELS };
+module.exports = { probe, plan, enhance, imageDenoiseFilter, NLMEANS_MAX_PIXELS, MAX_OUTPUT_PIXELS };
